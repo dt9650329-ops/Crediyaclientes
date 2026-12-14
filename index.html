@@ -39,6 +39,24 @@ dl{margin:18px 0 0}
 dt{color:var(--muted);font-size:.85rem;margin-top:14px}
 dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
 .center{text-align:center;color:var(--muted)}
+.btn.sm{width:auto;margin:0;padding:8px 12px;font-size:.88rem}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+select{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:6px 14px;cursor:pointer;font-weight:600}
+.chip[aria-pressed=true]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.prods{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.prod{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.prod .ph,.prod .nofoto{width:100%;aspect-ratio:1;border-radius:10px;border:1px solid var(--line);object-fit:cover;display:grid;place-items:center;color:var(--muted);font-size:.85rem}
+.prod span{color:var(--muted)}
+.sol{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+.sol b{display:block}
+.sol small{color:var(--muted)}
+.est{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:600;background:color-mix(in srgb,var(--mark) 25%,transparent)}
+.est.aprobada{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.est.rechazada{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
+h3{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:22px 0 0;font-size:1.1rem}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -49,7 +67,7 @@ dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, writeBatch }
+import { getFirestore, doc, getDoc, writeBatch, collection, getDocs, addDoc, deleteDoc, query, where }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -60,12 +78,16 @@ const firebaseConfig = {
 };
 
 const COLECCION = "clientesFinales";
-const fb = initializeApp(firebaseConfig);
+// App con nombre propio: la sesión del cliente queda separada de la del cobrador (mismo dominio).
+const fb = initializeApp(firebaseConfig, "clientes");
 const auth = getAuth(fb);
 const db = getFirestore(fb);
 const app = document.getElementById("app");
 
 let user = null, perfil = null, view = "loading", err = "", busy = false;
+let cat = { secs: [], prods: [], sel: "", loading: false, err: "" }, sols = [], solLoading = false, solErr = "";
+const money = (n) => "$" + Number(n || 0).toLocaleString("es-CO");
+const FREQ = { diario: "Diario", semanal: "Semanal", quincenal: "Quincenal" };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
@@ -122,6 +144,45 @@ function render() {
     document.getElementById("f").onsubmit = guardar;
     const c = document.getElementById("cancel"); if (c) c.onclick = () => { err = ""; view = "perfil"; render(); };
     const o = document.getElementById("out"); if (o) o.onclick = salir;
+  } else if (view === "catalogo") {
+    const secs = cat.secs.slice().sort((a, b) => a.name.localeCompare(b.name, "es"));
+    if (!secs.some((s) => s.id === cat.sel)) cat.sel = secs.length ? secs[0].id : "";
+    const list = cat.prods.filter((p) => p.seccionId === cat.sel).sort((a, b) => a.name.localeCompare(b.name, "es"));
+    let body;
+    if (cat.loading) body = '<p class="center">Cargando…</p>';
+    else if (cat.err) body = '<p class="err" role="alert">' + esc(cat.err) + '</p>';
+    else if (!secs.length) body = '<p class="lead">Aún no hay productos en el catálogo.</p>';
+    else body =
+      '<div class="chips">' + secs.map((s) => '<button type="button" class="chip" data-sec="' + esc(s.id) + '" aria-pressed="' + (s.id === cat.sel) + '">' + esc(s.name) + '</button>').join("") + '</div>' +
+      (list.length ? '<div class="prods">' + list.map((p) =>
+        '<div class="prod">' + (p.foto ? '<img class="ph" src="' + esc(p.foto) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<div class="nofoto">Sin foto</div>') +
+        '<b>' + esc(p.name) + '</b><span>' + money(p.precio) + '</span></div>').join("") + '</div>'
+        : '<p class="lead">Esta sección está vacía.</p>');
+    app.innerHTML = '<div class="card"><div class="top"><h2>Catálogo</h2><button class="btn ghost sm" id="back">Volver</button></div>' + body + '</div>';
+    document.getElementById("back").onclick = () => { view = "perfil"; render(); };
+    app.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => { cat.sel = b.dataset.sec; render(); }; });
+  } else if (view === "prestamo") {
+    const lista = solLoading ? '<p class="center">Cargando…</p>' : solErr ? '<p class="err" role="alert">' + esc(solErr) + '</p>'
+      : sols.length ? sols.map((s) =>
+        '<div class="sol"><b>' + money(s.monto) + ' en ' + s.cuotas + ' cuotas (' + esc(FREQ[s.freq] || s.freq) + ')</b>' +
+        '<span class="est ' + esc(s.estado) + '">' + esc(s.estado.charAt(0).toUpperCase() + s.estado.slice(1)) + '</span> ' +
+        '<small>' + new Date(s.creadoEn).toLocaleDateString("es-CO") + '</small>' +
+        (s.estado === "pendiente" ? '<div><button type="button" class="btn ghost sm" data-cancel="' + esc(s.id) + '" style="margin-top:8px">Cancelar solicitud</button></div>' : '') + '</div>').join("")
+      : '<p class="hint">Todavía no has hecho solicitudes.</p>';
+    app.innerHTML =
+      '<div class="card"><div class="top"><h2>Pedir un préstamo</h2><button class="btn ghost sm" id="back">Volver</button></div>' +
+      '<p class="lead">Cuéntanos cuánto necesitas. Un cobrador revisará tu solicitud y te contactará al ' + esc(bonitoTel(perfil.telefono)) + '.</p>' +
+      '<form id="pf" novalidate>' +
+      '<label for="pm">Monto que necesitas ($)</label><input id="pm" type="number" inputmode="numeric" min="1" step="1000" required>' +
+      '<div class="row"><div><label for="pc">Número de cuotas</label><input id="pc" type="number" inputmode="numeric" min="1" max="120" step="1" required></div>' +
+      '<div><label for="pq">¿Cómo pagas?</label><select id="pq"><option value="diario">Diario</option><option value="semanal">Semanal</option><option value="quincenal">Quincenal</option></select></div></div>' +
+      '<label for="pn">Nota (opcional)</label><textarea id="pn" maxlength="300" placeholder="Para qué lo necesitas, mejor hora para llamarte…"></textarea>' +
+      '<p class="err" id="pe" role="alert">' + esc(err) + '</p>' +
+      '<button class="btn" id="psend"' + (busy ? " disabled" : "") + '>' + (busy ? "Enviando…" : "Enviar solicitud") + '</button></form>' +
+      '<h3>Mis solicitudes</h3>' + lista + '</div>';
+    document.getElementById("back").onclick = () => { err = ""; view = "perfil"; render(); };
+    document.getElementById("pf").onsubmit = enviaSolicitud;
+    app.querySelectorAll("[data-cancel]").forEach((b) => { b.onclick = () => cancelaSolicitud(b.dataset.cancel); });
   } else if (view === "perfil") {
     app.innerHTML =
       '<div class="card">' + quien() +
@@ -129,9 +190,13 @@ function render() {
       '<dl><dt>Nombre</dt><dd>' + esc(perfil.nombre) + '</dd>' +
       '<dt>Celular</dt><dd>' + esc(bonitoTel(perfil.telefono)) + '</dd>' +
       '<dt>Dirección</dt><dd>' + esc(perfil.direccion) + '</dd></dl>' +
-      '<button class="btn" id="edit">Editar mis datos</button>' +
+      '<button class="btn" id="goPre">Pedir un préstamo</button>' +
+      '<button class="btn ghost" id="goCat">Ver catálogo</button>' +
+      '<button class="btn ghost" id="edit">Editar mis datos</button>' +
       '<button class="btn ghost" id="out">Salir</button></div>';
     document.getElementById("edit").onclick = () => { err = ""; view = "form"; render(); };
+    document.getElementById("goPre").onclick = abrePrestamo;
+    document.getElementById("goCat").onclick = abreCatalogo;
     document.getElementById("out").onclick = salir;
   }
 }
@@ -168,6 +233,74 @@ async function cargaPerfil() {
     view = perfil ? "perfil" : "form";
   } catch (e) {
     view = "error";
+  }
+  render();
+}
+
+async function abreCatalogo() {
+  view = "catalogo"; cat.loading = true; cat.err = ""; render();
+  try {
+    const [a, b] = await Promise.all([getDocs(collection(db, "catalogo")), getDocs(collection(db, "productos"))]);
+    cat.secs = a.docs.map((d) => ({ id: d.id, ...d.data() }));
+    cat.prods = b.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (e) {
+    cat.err = "No se pudo cargar el catálogo. Revisa tu conexión e inténtalo de nuevo.";
+  }
+  cat.loading = false;
+  if (view === "catalogo") render();
+}
+
+async function cargaSolicitudes() {
+  solLoading = true; solErr = ""; render();
+  try {
+    const s = await getDocs(query(collection(db, "solicitudes"), where("clienteUid", "==", user.uid)));
+    sols = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => b.creadoEn - a.creadoEn);
+  } catch (e) {
+    solErr = "No se pudieron cargar tus solicitudes.";
+  }
+  solLoading = false;
+  if (view === "prestamo") render();
+}
+
+function abrePrestamo() { err = ""; view = "prestamo"; cargaSolicitudes(); }
+
+async function enviaSolicitud(ev) {
+  ev.preventDefault();
+  if (busy) return;
+  const monto = Number(document.getElementById("pm").value);
+  const cuotas = Number(document.getElementById("pc").value);
+  const freq = document.getElementById("pq").value;
+  const nota = document.getElementById("pn").value.trim().replace(/\s+/g, " ");
+  const errEl = document.getElementById("pe");
+  const falla = (m, id) => { errEl.textContent = m; document.getElementById(id).focus(); };
+  if (!Number.isInteger(monto) || monto <= 0) return falla("Escribe el monto que necesitas.", "pm");
+  if (!Number.isInteger(cuotas) || cuotas < 1 || cuotas > 120) return falla("Escribe un número de cuotas entre 1 y 120.", "pc");
+  busy = true; err = "";
+  document.getElementById("psend").disabled = true;
+  document.getElementById("psend").textContent = "Enviando…";
+  try {
+    const nueva = {
+      clienteUid: user.uid, nombre: perfil.nombre, telefono: perfil.telefono, direccion: perfil.direccion,
+      monto, cuotas, freq, nota, estado: "pendiente", creadoEn: Date.now()
+    };
+    const r = await addDoc(collection(db, "solicitudes"), nueva);
+    sols = [{ id: r.id, ...nueva }].concat(sols);
+  } catch (e) {
+    err = "No se pudo enviar la solicitud. Inténtalo de nuevo.";
+  }
+  busy = false;
+  render();
+}
+
+async function cancelaSolicitud(id) {
+  if (!confirm("¿Cancelar esta solicitud?")) return;
+  try {
+    await deleteDoc(doc(db, "solicitudes", id));
+    sols = sols.filter((s) => s.id !== id);
+  } catch (e) {
+    err = "No se pudo cancelar. Puede que ya la hayan revisado.";
+    await cargaSolicitudes();
+    return;
   }
   render();
 }
@@ -212,7 +345,7 @@ async function guardar(ev) {
 
 onAuthStateChanged(auth, (u) => {
   user = u; busy = false; err = "";
-  if (!u) { perfil = null; view = "out"; render(); return; }
+  if (!u) { perfil = null; sols = []; cat = { secs: [], prods: [], sel: "", loading: false, err: "" }; view = "out"; render(); return; }
   cargaPerfil();
 });
 </script>
