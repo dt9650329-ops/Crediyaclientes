@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Crea tu cuenta</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+:root{--bg:#EEF3F1;--surface:#fff;--ink:#14232B;--muted:#5A6C74;--line:#D3DEDA;--brand:#0F6B6B;--brand-ink:#fff;--mark:#E8A317;--danger:#B3362E;--ok:#1E7A4C;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#0F1A1F;--surface:#17262D;--ink:#E6EEEC;--muted:#9BB0B3;--line:#2A3C44;--brand:#4FC3B8;--brand-ink:#08201E;--mark:#F0B73A;--danger:#F07F75;--ok:#6FD39B}}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Source Sans 3",system-ui,sans-serif}
+h1,h2{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:0;line-height:1.15}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+.wrap{max-width:440px;margin:0 auto;padding:20px 16px 40px;min-height:100vh;display:flex;flex-direction:column;justify-content:center}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px}
+h1{font-size:2rem}
+h2{font-size:1.5rem}
+.lead{color:var(--muted);margin:10px 0 22px}
+.btn{width:100%;border:0;border-radius:12px;padding:13px 16px;background:var(--brand);color:var(--brand-ink);font-weight:600;cursor:pointer;margin-top:18px}
+.btn:disabled{opacity:.6;cursor:default}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:10px}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:#fff;color:#1f1f1f;font-weight:600;cursor:pointer}
+.gbtn:disabled{opacity:.6;cursor:default}
+label{display:block;font-weight:600;font-size:.9rem;margin:16px 0 4px}
+input,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+input:disabled{opacity:.7}
+textarea{min-height:84px;resize:vertical}
+.hint{color:var(--muted);font-size:.85rem;margin:4px 0 0}
+.err{color:var(--danger);min-height:1.4em;margin:12px 0 0;font-size:.92rem}
+.who{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.av{width:48px;height:48px;border-radius:50%;background:var(--mark);color:#14232B;display:grid;place-items:center;font:700 1.2rem "Bricolage Grotesque",sans-serif;flex:none;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover}
+.who small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.ok{display:inline-block;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok);font-weight:600;border-radius:999px;padding:4px 12px;font-size:.88rem;margin:10px 0 4px}
+dl{margin:18px 0 0}
+dt{color:var(--muted);font-size:.85rem;margin-top:14px}
+dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+.center{text-align:center;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap" id="app"><div class="center">Cargando…</div></main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBR1CcnNy4pSvLICGDYY4HNJ6Cfc7kgFPo",
+  authDomain: "creditos-eaf8c.firebaseapp.com",
+  projectId: "creditos-eaf8c",
+  appId: "1:499725626496:web:ac519d0c8e30be1990ca65"
+};
+
+const COLECCION = "clientesFinales";
+const fb = initializeApp(firebaseConfig);
+const auth = getAuth(fb);
+const db = getFirestore(fb);
+const app = document.getElementById("app");
+
+let user = null, perfil = null, view = "loading", err = "", busy = false;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
+function normalizaTel(s) {
+  let d = soloDigitos(s);
+  if (d.length === 12 && d.startsWith("57")) d = d.slice(2);
+  return d;
+}
+const bonitoTel = (d) => d.length === 10 ? d.slice(0, 3) + " " + d.slice(3, 6) + " " + d.slice(6) : d;
+
+const G = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
+
+function quien() {
+  const ini = esc((user.displayName || user.email || "?").trim().charAt(0).toUpperCase());
+  const av = user.photoURL ? '<img src="' + esc(user.photoURL) + '" alt="" referrerpolicy="no-referrer">' : ini;
+  return '<div class="who"><div class="av">' + av + '</div><div><b>' + esc(user.displayName || "") + '</b><small>' + esc(user.email || "") + '</small></div></div>';
+}
+
+function render() {
+  if (view === "loading") {
+    app.innerHTML = '<div class="center">Cargando…</div>';
+  } else if (view === "out") {
+    app.innerHTML =
+      '<div class="card"><h1>Crea tu cuenta</h1>' +
+      '<p class="lead">Entra con Google y deja tu nombre, dirección y teléfono para que te encontremos.</p>' +
+      '<button class="gbtn" id="login"' + (busy ? " disabled" : "") + '>' + G + 'Continuar con Google</button>' +
+      '<p class="err" role="alert">' + esc(err) + '</p></div>';
+    document.getElementById("login").onclick = login;
+  } else if (view === "error") {
+    app.innerHTML =
+      '<div class="card"><h2>No pudimos cargar tus datos</h2>' +
+      '<p class="lead">Revisa tu conexión e inténtalo de nuevo.</p>' +
+      '<button class="btn" id="retry">Reintentar</button>' +
+      '<button class="btn ghost" id="out">Salir</button></div>';
+    document.getElementById("retry").onclick = cargaPerfil;
+    document.getElementById("out").onclick = salir;
+  } else if (view === "form") {
+    const p = perfil || {};
+    const nombre = p.nombre ?? user.displayName ?? "";
+    app.innerHTML =
+      '<div class="card">' + quien() +
+      '<h2>' + (perfil ? "Edita tus datos" : "Completa tu registro") + '</h2>' +
+      '<form id="f" novalidate>' +
+      '<label for="n">Nombre completo</label>' +
+      '<input id="n" autocomplete="name" maxlength="80" value="' + esc(nombre) + '" required>' +
+      '<label for="t">Celular</label>' +
+      '<input id="t" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="300 123 4567" value="' + esc(p.telefono ? bonitoTel(p.telefono) : "") + '" required>' +
+      '<label for="d">Dirección</label>' +
+      '<textarea id="d" autocomplete="street-address" maxlength="200" placeholder="Calle, número, barrio y ciudad" required>' + esc(p.direccion || "") + '</textarea>' +
+      '<p class="err" id="e" role="alert">' + esc(err) + '</p>' +
+      '<button class="btn" id="save"' + (busy ? " disabled" : "") + '>' + (busy ? "Guardando…" : "Guardar datos") + '</button>' +
+      (perfil ? '<button type="button" class="btn ghost" id="cancel">Cancelar</button>' : '<button type="button" class="btn ghost" id="out">Salir</button>') +
+      '</form></div>';
+    document.getElementById("f").onsubmit = guardar;
+    const c = document.getElementById("cancel"); if (c) c.onclick = () => { err = ""; view = "perfil"; render(); };
+    const o = document.getElementById("out"); if (o) o.onclick = salir;
+  } else if (view === "perfil") {
+    app.innerHTML =
+      '<div class="card">' + quien() +
+      '<span class="ok">Registro completo</span>' +
+      '<dl><dt>Nombre</dt><dd>' + esc(perfil.nombre) + '</dd>' +
+      '<dt>Celular</dt><dd>' + esc(bonitoTel(perfil.telefono)) + '</dd>' +
+      '<dt>Dirección</dt><dd>' + esc(perfil.direccion) + '</dd></dl>' +
+      '<button class="btn" id="edit">Editar mis datos</button>' +
+      '<button class="btn ghost" id="out">Salir</button></div>';
+    document.getElementById("edit").onclick = () => { err = ""; view = "form"; render(); };
+    document.getElementById("out").onclick = salir;
+  }
+}
+
+async function login() {
+  err = ""; busy = true; render();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (e) {
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+      try { await signInWithRedirect(auth, provider); return; } catch (e2) { e = e2; }
+    }
+    if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") {
+      err = e.code === "auth/unauthorized-domain"
+        ? "Este sitio aún no está autorizado en Firebase para iniciar sesión."
+        : "No se pudo iniciar sesión con Google. Inténtalo de nuevo.";
+    }
+  }
+  busy = false;
+  if (!user) render();
+}
+
+async function salir() {
+  try { await signOut(auth); } catch (e) {}
+}
+
+async function cargaPerfil() {
+  view = "loading"; render();
+  try {
+    const s = await getDoc(doc(db, COLECCION, user.uid));
+    perfil = s.exists() ? s.data() : null;
+    view = perfil ? "perfil" : "form";
+  } catch (e) {
+    view = "error";
+  }
+  render();
+}
+
+async function guardar(ev) {
+  ev.preventDefault();
+  if (busy) return;
+  const nombre = document.getElementById("n").value.trim().replace(/\s+/g, " ");
+  const tel = normalizaTel(document.getElementById("t").value);
+  const direccion = document.getElementById("d").value.trim().replace(/\s+/g, " ");
+  const errEl = document.getElementById("e");
+  const falla = (m, id) => { errEl.textContent = m; document.getElementById(id).focus(); };
+  if (nombre.length < 3) return falla("Escribe tu nombre completo.", "n");
+  if (!/^3\d{9}$/.test(tel)) return falla("Escribe tu celular de 10 dígitos. Debe empezar por 3.", "t");
+  if (direccion.length < 8) return falla("Escribe tu dirección completa: calle, número y barrio.", "d");
+  busy = true; err = ""; errEl.textContent = "";
+  document.getElementById("save").disabled = true;
+  document.getElementById("save").textContent = "Guardando…";
+  const ahora = Date.now();
+  const datos = {
+    nombre, telefono: tel, direccion,
+    email: user.email || "", foto: user.photoURL || "",
+    creadoEn: perfil && perfil.creadoEn ? perfil.creadoEn : ahora,
+    actualizadoEn: ahora
+  };
+  try {
+    await setDoc(doc(db, COLECCION, user.uid), datos);
+    perfil = datos; view = "perfil";
+  } catch (e) {
+    err = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.";
+  }
+  busy = false;
+  render();
+}
+
+onAuthStateChanged(auth, (u) => {
+  user = u; busy = false; err = "";
+  if (!u) { perfil = null; view = "out"; render(); return; }
+  cargaPerfil();
+});
+</script>
+</body>
+</html>
