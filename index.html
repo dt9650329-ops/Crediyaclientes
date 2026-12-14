@@ -49,7 +49,7 @@ dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc }
+import { getFirestore, doc, getDoc, writeBatch }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -194,7 +194,14 @@ async function guardar(ev) {
     actualizadoEn: ahora
   };
   try {
-    await setDoc(doc(db, COLECCION, user.uid), datos);
+    // Se guarda en dos sitios a la vez: tu ficha privada y la lista general de clientes que ven los cobradores.
+    const lote = writeBatch(db);
+    lote.set(doc(db, COLECCION, user.uid), datos);
+    lote.set(doc(db, "clientes", user.uid), {
+      name: nombre, phone: tel, address: direccion,
+      createdAt: datos.creadoEn, creadoPor: user.uid, creadoPorName: nombre, origen: "registro"
+    }, { merge: true });
+    await lote.commit();
     perfil = datos; view = "perfil";
   } catch (e) {
     err = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.";
