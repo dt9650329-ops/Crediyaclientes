@@ -87,6 +87,9 @@ const app = document.getElementById("app");
 let user = null, perfil = null, view = "loading", err = "", busy = false;
 let cat = { secs: [], prods: [], sel: "", loading: false, err: "" }, sols = [], solLoading = false, solErr = "";
 const money = (n) => "$" + Number(n || 0).toLocaleString("es-CO");
+const WA_NEGOCIO = "573126687091", WA_NEGOCIO_TXT = "312 668 7091";
+const waUrl = (txt) => "https://wa.me/" + WA_NEGOCIO + "?text=" + encodeURIComponent(txt);
+let avisoUrl = "";
 const FREQ = { diario: "Diario", semanal: "Semanal", quincenal: "Quincenal" };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -172,6 +175,8 @@ function render() {
     app.innerHTML =
       '<div class="card"><div class="top"><h2>Pedir un préstamo</h2><button class="btn ghost sm" id="back">Volver</button></div>' +
       '<p class="lead">Cuéntanos cuánto necesitas. Un cobrador revisará tu solicitud y te contactará al ' + esc(bonitoTel(perfil.telefono)) + '.</p>' +
+      (avisoUrl ? '<div class="sol"><b>Solicitud enviada</b><small>Para que te respondan más rápido, avísanos por WhatsApp al ' + WA_NEGOCIO_TXT + '.</small>' +
+        '<a class="btn" style="display:block;text-align:center;text-decoration:none" href="' + avisoUrl + '" target="_blank" rel="noopener">Avisar por WhatsApp</a></div>' : '') +
       '<form id="pf" novalidate>' +
       '<label for="pm">Monto que necesitas ($)</label><input id="pm" type="number" inputmode="numeric" min="1" step="1000" required>' +
       '<div class="row"><div><label for="pc">Número de cuotas</label><input id="pc" type="number" inputmode="numeric" min="1" max="120" step="1" required></div>' +
@@ -192,6 +197,7 @@ function render() {
       '<dt>Dirección</dt><dd>' + esc(perfil.direccion) + '</dd></dl>' +
       '<button class="btn" id="goPre">Pedir un préstamo</button>' +
       '<button class="btn ghost" id="goCat">Ver catálogo</button>' +
+      '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="' + waUrl("Hola, soy " + perfil.nombre + ". Tengo una consulta.") + '" target="_blank" rel="noopener">WhatsApp: ' + WA_NEGOCIO_TXT + '</a>' +
       '<button class="btn ghost" id="edit">Editar mis datos</button>' +
       '<button class="btn ghost" id="out">Salir</button></div>';
     document.getElementById("edit").onclick = () => { err = ""; view = "form"; render(); };
@@ -262,7 +268,7 @@ async function cargaSolicitudes() {
   if (view === "prestamo") render();
 }
 
-function abrePrestamo() { err = ""; view = "prestamo"; cargaSolicitudes(); }
+function abrePrestamo() { err = ""; avisoUrl = ""; view = "prestamo"; cargaSolicitudes(); }
 
 async function enviaSolicitud(ev) {
   ev.preventDefault();
@@ -285,6 +291,7 @@ async function enviaSolicitud(ev) {
     };
     const r = await addDoc(collection(db, "solicitudes"), nueva);
     sols = [{ id: r.id, ...nueva }].concat(sols);
+    avisoUrl = waUrl("Hola, soy " + perfil.nombre + ". Acabo de enviar una solicitud de préstamo de " + money(monto) + " en " + cuotas + " cuotas (" + (FREQ[freq] || freq).toLowerCase() + ").");
   } catch (e) {
     err = "No se pudo enviar la solicitud. Inténtalo de nuevo.";
   }
@@ -345,7 +352,7 @@ async function guardar(ev) {
 
 onAuthStateChanged(auth, (u) => {
   user = u; busy = false; err = "";
-  if (!u) { perfil = null; sols = []; cat = { secs: [], prods: [], sel: "", loading: false, err: "" }; view = "out"; render(); return; }
+  if (!u) { perfil = null; sols = []; avisoUrl = ""; cat = { secs: [], prods: [], sel: "", loading: false, err: "" }; view = "out"; render(); return; }
   cargaPerfil();
 });
 </script>
