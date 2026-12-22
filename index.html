@@ -105,11 +105,13 @@ const REDONDEO = 50;    // las cuotas normales se suben al siguiente múltiplo d
 const MONTOS = [100000, 150000, 200000, 250000, 300000, 350000, 400000, 450000, 500000];
 const PLANES = {
   diario: { cuotas: 26, largo: "Diario: 26 cuotas", corto: "26 cuotas diarias" },
-  semanal: { cuotas: 4, largo: "Semanal: 4 cuotas", corto: "4 cuotas semanales" }
+  semanal: { cuotas: 4, largo: "Semanal: 4 cuotas", corto: "4 cuotas semanales" },
+  quincenal: { cuotas: 2, largo: "Quincenal: 2 cuotas", corto: "2 cuotas quincenales" }
 };
+const MIN_MONTO = 100000, MAX_MONTO = 500000; // el monto puede ser cualquier valor entero entre estos dos
 function planPrestamo(monto, freq) {
   const p = PLANES[freq];
-  if (!p || !MONTOS.includes(monto)) return null;
+  if (!p || !(Number.isInteger(monto) && monto >= MIN_MONTO && monto <= MAX_MONTO)) return null;
   const recargo = monto * RECARGO / 100, total = monto + recargo;
   const cuota = Math.ceil(total / p.cuotas / REDONDEO) * REDONDEO;
   const ultima = total - cuota * (p.cuotas - 1);
@@ -128,35 +130,46 @@ function planHtml(monto, freq) {
 const enDias = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
 const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const fechaCorta = (k) => k.split("-").reverse().join("/");
-function rango(freq) {
-  let n = 28;
-  if (freq === "diario") { let c = 0; for (n = 0; c < PLANES.diario.cuotas;) if (enDias(++n).getDay() !== 0) c++; }
-  return { min: iso(enDias(1)), max: iso(enDias(n)) };
+const PASO = { semanal: 7, quincenal: 15 }, PRIMER = { diario: "mañana", semanal: "en 7 días", quincenal: "en 15 días" };
+function offsets(freq) { // día (contado desde hoy) en que vence cada cuota
+  const out = [];
+  if (freq === "diario") { for (let d = 1; out.length < PLANES.diario.cuotas; d++) if (enDias(d).getDay() !== 0) out.push(d); }
+  else for (let i = 1; i <= PLANES[freq].cuotas; i++) out.push(i * PASO[freq]);
+  return out;
 }
+function rango(freq) { const o = offsets(freq); return { min: iso(enDias(1)), max: iso(enDias(o[o.length - 1])) }; }
 function cotiza(monto, freq, fecha) {
   const pl = planPrestamo(monto, freq);
   if (!pl || !fecha) return null;
-  const n = Math.round((new Date(fecha + "T12:00:00") - enDias(0)) / 86400000);
-  let usados = n, largo = 28;
-  if (freq === "diario") { largo = PLANES.diario.cuotas; usados = 0; for (let i = 1; i <= n; i++) if (enDias(i).getDay() !== 0) usados++; }
-  usados = Math.max(1, Math.min(usados, largo));
+  const n = Math.round((new Date(fecha + "T12:00:00") - enDias(0)) / 86400000), o = offsets(freq);
+  const hasta = o.filter((d) => d <= n).length, largo = freq === "diario" ? PLANES.diario.cuotas : o[o.length - 1];
+  const usados = Math.max(1, Math.min(freq === "diario" ? hasta : n, largo));
   const interes = Math.min(pl.recargo, Math.ceil(pl.recargo * usados / largo / REDONDEO) * REDONDEO);
-  return { usados, largo, interes, total: monto + interes, pct: (interes * 100 / monto).toLocaleString("es-CO", { maximumFractionDigits: 2 }) };
+  return { usados, largo, interes, total: monto + interes, pct: (interes * 100 / monto).toLocaleString("es-CO", { maximumFractionDigits: 2 }), hasta, deCuotas: pl.cuotas, pagoCuotas: hasta === pl.cuotas ? pl.total : hasta * pl.cuota };
 }
 function diaHtml(monto, freq, fecha) {
   const q = cotiza(monto, freq, fecha);
   if (!q) return "";
-  return '<dl class="pl" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><dt>Si pagas todo el ' + fechaCorta(fecha) + '</dt><dd>día ' + q.usados + ' de ' + q.largo + '</dd>' +
-    '<dt>Interés (' + q.pct + ' %)</dt><dd>' + money(q.interes) + '</dd><dt class="tt">Total</dt><dd class="tt">' + money(q.total) + '</dd></dl>' +
-    '<p class="hint">Estimado con el primer cobro ' + (freq === "diario" ? "mañana" : "en 7 días") + '. El total incluye las cuotas que ya hayas dado.</p>';
+  return '<dl class="pl" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><dt>Cuotas hasta el ' + fechaCorta(fecha) + '</dt><dd>' + (q.hasta ? q.hasta + " de " + q.deCuotas + " · " + money(q.pagoCuotas) : "ninguna aún") + '</dd></dl>' +
+    '<dl class="pl" style="margin-top:8px"><dt>O si pagas todo ese día</dt><dd>día ' + q.usados + ' de ' + q.largo + '</dd><dt>Interés (' + q.pct + ' %)</dt><dd>' + money(q.interes) + '</dd><dt class="tt">Total</dt><dd class="tt">' + money(q.total) + '</dd></dl>' +
+    '<p class="hint">Estimado con el primer cobro ' + PRIMER[freq] + '. El total incluye las cuotas que ya hayas dado.</p>';
 }
+function todasHtml(monto) { // las tres opciones de pago
+  const pl = planPrestamo(monto, "diario");
+  return '<dl class="pl"><dt>Préstamo</dt><dd>' + money(monto) + '</dd><dt>Más el ' + RECARGO + ' %</dt><dd>' + money(pl.recargo) + '</dd><dt class="tt">Total a pagar</dt><dd class="tt">' + money(pl.total) + '</dd></dl>' +
+    '<dl class="pl" style="margin-top:8px">' + Object.keys(PLANES).map((k) => '<dt>' + FREQ[k] + ' · ' + PLANES[k].cuotas + ' cuotas</dt><dd>' + money(planPrestamo(monto, k).cuota) + '</dd>').join("") + '</dl><p class="hint">Elige cómo pagas.</p>';
+}
+function montoForm() { const m = document.getElementById("pm"); return !m ? 0 : m.value === "otro" ? (Number(document.getElementById("pmo").value.replace(/\D/g, "")) || 0) : Number(m.value); }
 function pintaPlan() {
-  const el = document.getElementById("planBox"), m = document.getElementById("pm"), f = document.getElementById("pq"), d = document.getElementById("pd");
+  const el = document.getElementById("planBox"), m = document.getElementById("pm"), f = document.getElementById("pq"), d = document.getElementById("pd"), w = document.getElementById("pmoWrap");
   if (!el || !m || !f || !d) return;
-  const r = rango(f.value);
-  d.min = r.min; d.max = r.max;
-  if (d.value && (d.value < r.min || d.value > r.max)) d.value = "";
-  el.innerHTML = planHtml(Number(m.value), f.value) + diaHtml(Number(m.value), f.value, d.value);
+  w.hidden = m.value !== "otro";
+  const monto = montoForm(), ok = !!planPrestamo(monto, "diario");
+  [...f.options].forEach((o) => { if (o.value) { const pl = planPrestamo(monto, o.value); o.textContent = PLANES[o.value].largo + (pl ? " de " + money(pl.cuota) : ""); } });
+  d.disabled = !(ok && f.value);
+  if (d.disabled) d.value = "";
+  else { const r = rango(f.value); d.min = r.min; d.max = r.max; if (d.value && (d.value < r.min || d.value > r.max)) d.value = ""; }
+  el.innerHTML = !ok ? planHtml(monto, f.value) : (f.value ? planHtml(monto, f.value) + diaHtml(monto, f.value, d.value) : todasHtml(monto));
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -243,13 +256,14 @@ function render() {
       : '<p class="hint">Todavía no has hecho solicitudes.</p>';
     app.innerHTML =
       '<div class="card"><div class="top"><h2>Pedir un préstamo</h2><button class="btn ghost sm" id="back">Volver</button></div>' +
-      '<p class="lead">Cuéntanos cuánto necesitas. A todo préstamo se le suma el ' + RECARGO + ' % y lo pagas en 26 días (cuotas diarias) o en 4 semanas (cuotas semanales). Puedes pedir desde $100.000 hasta $500.000. Un cobrador revisará tu solicitud y te contactará al ' + esc(bonitoTel(perfil.telefono)) + '.</p>' +
+      '<p class="lead">Cuéntanos cuánto necesitas. A todo préstamo se le suma el ' + RECARGO + ' % y lo pagas diario (26 cuotas), semanal (4) o quincenal (2). Puedes pedir desde $100.000 hasta $500.000, el valor exacto que necesites. Un cobrador revisará tu solicitud y te contactará al ' + esc(bonitoTel(perfil.telefono)) + '.</p>' +
       (avisoUrl ? '<div class="sol"><b>Solicitud enviada</b><small>Para que te respondan más rápido, avísanos por WhatsApp al ' + WA_NEGOCIO_TXT + '.</small>' +
         '<a class="btn" style="display:block;text-align:center;text-decoration:none" href="' + avisoUrl + '" target="_blank" rel="noopener">Avisar por WhatsApp</a></div>' : '') +
       '<form id="pf" novalidate>' +
-      '<label for="pm">Monto que necesitas</label><select id="pm" required><option value="">Elige el monto</option>' + MONTOS.map((m) => '<option value="' + m + '">' + money(m) + '</option>').join("") + '</select>' +
-      '<label for="pq">¿Cómo pagas?</label><select id="pq"><option value="diario">' + PLANES.diario.largo + '</option><option value="semanal">' + PLANES.semanal.largo + '</option></select>' +
-      '<label for="pd">¿Qué día quieres pagar todo? (opcional)</label><input id="pd" type="date">' +
+      '<label for="pm">Monto que necesitas</label><select id="pm" required><option value="">Elige el monto</option>' + MONTOS.map((m) => '<option value="' + m + '">' + money(m) + '</option>').join("") + '<option value="otro">Otro monto…</option></select>' +
+      '<div id="pmoWrap" hidden><label for="pmo">Escribe el monto exacto</label><input id="pmo" type="text" inputmode="numeric" placeholder="Ej. 275.000"></div>' +
+      '<label for="pq">¿Cómo pagas?</label><select id="pq"><option value="">Elige cómo pagas</option><option value="diario">' + PLANES.diario.largo + '</option><option value="semanal">' + PLANES.semanal.largo + '</option><option value="quincenal">' + PLANES.quincenal.largo + '</option></select>' +
+      '<label for="pd">¿Qué día quieres pagar todo? (opcional)</label><input id="pd" type="date" disabled>' +
       '<div class="plan" id="planBox" aria-live="polite"></div>' +
       '<label for="pn">Nota (opcional)</label><textarea id="pn" maxlength="300" placeholder="Para qué lo necesitas, mejor hora para llamarte…"></textarea>' +
       '<p class="err" id="pe" role="alert">' + esc(err) + '</p>' +
@@ -260,6 +274,7 @@ function render() {
     document.getElementById("pm").onchange = pintaPlan;
     document.getElementById("pq").onchange = pintaPlan;
     document.getElementById("pd").onchange = pintaPlan;
+    document.getElementById("pmo").oninput = pintaPlan;
     pintaPlan();
     app.querySelectorAll("[data-cancel]").forEach((b) => { b.onclick = () => cancelaSolicitud(b.dataset.cancel); });
   } else if (view === "perfil") {
@@ -347,7 +362,7 @@ function abrePrestamo() { err = ""; avisoUrl = ""; view = "prestamo"; cargaSolic
 async function enviaSolicitud(ev) {
   ev.preventDefault();
   if (busy) return;
-  const monto = Number(document.getElementById("pm").value);
+  const monto = montoForm();
   const freq = document.getElementById("pq").value;
   const pl = planPrestamo(monto, freq);
   const fecha = document.getElementById("pd").value, q = cotiza(monto, freq, fecha);
@@ -355,7 +370,7 @@ async function enviaSolicitud(ev) {
   const nota = (piensa + document.getElementById("pn").value.trim().replace(/\s+/g, " ")).slice(0, 300);
   const errEl = document.getElementById("pe");
   const falla = (m, id) => { errEl.textContent = m; document.getElementById(id).focus(); };
-  if (!MONTOS.includes(monto)) return falla("Elige el monto que necesitas.", "pm");
+  if (!planPrestamo(monto, "diario")) return falla("Elige o escribe un monto entre $100.000 y $500.000.", "pm");
   if (!pl) return falla("Elige cómo vas a pagar.", "pq");
   const cuotas = pl.cuotas;
   busy = true; err = "";
