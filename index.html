@@ -199,7 +199,7 @@ function render() {
     app.innerHTML = '<div class="center">Cargando…</div>';
   } else if (view === "out") {
     app.innerHTML =
-      '<div class="card"><h1>Crea tu cuenta</h1>' +
+      '<div class="card"><h1>' + (irCat ? 'Regístrate para ver el catálogo' : 'Crea tu cuenta') + '</h1>' +
       '<p class="lead">Entra con Google y deja tu nombre, dirección y teléfono para que te encontremos.</p>' +
       '<button class="gbtn" id="login"' + (busy ? " disabled" : "") + '>' + G + 'Continuar con Google</button>' +
       '<p class="err" role="alert">' + esc(err) + '</p></div>';
@@ -328,6 +328,11 @@ async function salir() {
   try { await signOut(auth); } catch (e) {}
 }
 
+// Enlace directo: .../#catalogo. Tras entrar o registrarse, el cliente cae en el catálogo.
+let irCat = /^#catalogo/.test(location.hash) || (() => { try { return sessionStorage.getItem("irCat") === "1"; } catch (e) { return false; } })();
+try { if (irCat) sessionStorage.setItem("irCat", "1"); } catch (e) {}
+function gastaCat() { irCat = false; try { sessionStorage.removeItem("irCat"); } catch (e) {} }
+
 async function cargaPerfil() {
   view = "loading"; render();
   try {
@@ -338,6 +343,7 @@ async function cargaPerfil() {
     view = "error";
   }
   render();
+  if (irCat && view === "perfil") { gastaCat(); abreCatalogo(); }
 }
 
 async function abreCatalogo() {
@@ -445,6 +451,7 @@ async function guardar(ev) {
     }, { merge: true });
     await lote.commit();
     perfil = datos; view = "perfil";
+    if (irCat) { gastaCat(); busy = false; abreCatalogo(); return; }
   } catch (e) {
     err = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.";
   }
