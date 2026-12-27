@@ -246,8 +246,8 @@ function render() {
         '<div class="prod">' + (p.foto ? '<img class="ph" src="' + esc(p.foto) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<div class="nofoto">Sin foto</div>') +
         '<b>' + esc(p.name) + '</b><span>' + money(p.precio) + '</span></div>').join("") + '</div>'
         : '<p class="lead">Esta sección está vacía.</p>');
-    app.innerHTML = '<div class="card"><div class="top"><h2>Catálogo</h2><button class="btn ghost sm" id="back">Volver</button></div>' + body + '</div>';
-    document.getElementById("back").onclick = () => { view = "perfil"; render(); };
+    app.innerHTML = '<div class="card"><div class="top"><h2>Catálogo</h2><div style="display:flex;gap:8px"><a class="btn ghost sm" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Mira nuestro catálogo: ' + enlaceCat()) + '">Compartir</a><button class="btn ghost sm" id="back">' + (user ? 'Volver' : 'Entrar') + '</button></div></div>' + body + (user ? '' : '<p class="lead" style="margin-top:16px">¿Quieres pedir un préstamo? Toca Entrar y regístrate con Google.</p>') + '</div>';
+    document.getElementById("back").onclick = () => { if (user) { view = "perfil"; render(); } else login(); };
     app.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => { cat.sel = b.dataset.sec; render(); }; });
   } else if (view === "prestamo") {
     const lista = solLoading ? '<p class="center">Cargando…</p>' : solErr ? '<p class="err" role="alert">' + esc(solErr) + '</p>'
@@ -331,6 +331,7 @@ async function salir() {
 // Enlace directo: .../#catalogo. Tras entrar o registrarse, el cliente cae en el catálogo.
 let irCat = /^#catalogo/.test(location.hash) || (() => { try { return sessionStorage.getItem("irCat") === "1"; } catch (e) { return false; } })();
 try { if (irCat) sessionStorage.setItem("irCat", "1"); } catch (e) {}
+const enlaceCat = () => location.origin + location.pathname + "#catalogo";
 function gastaCat() { irCat = false; try { sessionStorage.removeItem("irCat"); } catch (e) {} }
 
 async function cargaPerfil() {
@@ -461,7 +462,8 @@ async function guardar(ev) {
 
 onAuthStateChanged(auth, (u) => {
   user = u; busy = false; err = "";
-  if (!u) { perfil = null; sols = []; avisoUrl = ""; cat = { secs: [], prods: [], sel: "", loading: false, err: "" }; view = "out"; render(); return; }
+  if (!u) { perfil = null; sols = []; avisoUrl = ""; cat = { secs: [], prods: [], sel: "", loading: false, err: "" };
+    view = "catalogo"; render(); abreCatalogo(); return; } // sin sesión: el catálogo es la página de inicio
   cargaPerfil();
 });
 </script>
