@@ -531,7 +531,7 @@ async function cargaSolicitudes() {
 // (Una página web no puede mandar el mensaje por su cuenta; si el navegador lo bloquea, queda el botón.)
 function abreWhatsApp() {
   const u = avisoUrl; if (!u) return;
-  setTimeout(() => { if (avisoUrl === u) location.href = u; }, 800);
+  location.href = u; // inmediato: el navegador solo deja abrir WhatsApp si el cliente acaba de tocar el botón
 }
 function abrePrestamo() { err = ""; avisoUrl = ""; view = "prestamo"; cargaSolicitudes(); }
 
