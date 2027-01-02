@@ -113,9 +113,9 @@ const PLANES = {
 };
 const MIN_MONTO = 100000, MAX_MONTO = 500000; // el monto puede ser cualquier valor entero entre estos dos
 // meses: 1 o 2. El 20 % se cobra por cada mes, así que a 2 meses el recargo es del 40 % y las cuotas se duplican.
-function planPrestamo(monto, freq, meses = 1) {
+function planPrestamo(monto, freq, meses = 1, tope = MAX_MONTO, minimo = MIN_MONTO) {
   const p = PLANES[freq];
-  if (!p || !(Number.isInteger(monto) && monto >= MIN_MONTO && monto <= MAX_MONTO) || ![1, 2].includes(meses)) return null;
+  if (!p || !(Number.isInteger(monto) && monto >= minimo && monto <= tope) || ![1, 2].includes(meses)) return null;
   const n = p.cuotas * meses, corto = n + " " + p.corto.replace(/^\d+ /, "");
   const recargo = monto * RECARGO / 100 * meses, total = monto + recargo;
   const cuota = Math.ceil(total / n / REDONDEO) * REDONDEO;
@@ -263,6 +263,8 @@ function render() {
     document.querySelectorAll("[data-talla]").forEach((i) => { i.oninput = () => { cart[+i.dataset.talla].talla = i.value; }; });
     document.querySelectorAll("[data-quita]").forEach((b) => { b.onclick = () => { cart.splice(+b.dataset.quita, 1); render(); }; });
     const ep = document.getElementById("enviaPedido"); if (ep) ep.onclick = enviaPedido;
+    const ch = (id, fn) => { const el = document.getElementById(id); if (el) el.onchange = () => { fn(el.value); render(); }; };
+    ch("cm", (v) => { pago.modo = v; }); ch("cz", (v) => { pago.meses = Number(v); }); ch("cf", (v) => { pago.freq = v; }); ch("cp", (v) => { pago.prenda = v; });
     app.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => { cat.sel = b.dataset.sec; render(); }; });
   } else if (view === "prestamo") {
     const lista = solLoading ? '<p class="center">Cargando…</p>' : solErr ? '<p class="err" role="alert">' + esc(solErr) + '</p>'
@@ -396,19 +398,48 @@ async function publicaProd(ev) {
 // ----- pedido (carrito) por WhatsApp -----
 const WA_COMPRAS = WA_NEGOCIO; // los pedidos del catálogo llegan al número predeterminado
 let cart = [];
+const pago = { modo: "contado", meses: 1, freq: "semanal", prenda: "" };
+const opSel = (v, a) => (v === a ? " selected" : "");
+const totalCart = () => cart.reduce((s, x) => s + x.precio, 0);
+const planCart = () => planPrestamo(totalCart(), pago.freq, pago.meses, 5000000, 10000);
+function creditoPedido() {
+  const pl = planCart();
+  return '<div class="row"><div><label for="cz">Plazo</label><select id="cz"><option value="1"' + opSel(pago.meses, 1) + '>1 mes (20 %)</option><option value="2"' + opSel(pago.meses, 2) + '>2 meses (20 % por mes)</option></select></div>' +
+    '<div><label for="cf">¿Cómo pagas?</label><select id="cf">' + ["diario", "semanal", "quincenal"].map((k) => '<option value="' + k + '"' + opSel(pago.freq, k) + '>' + FREQ[k] + '</option>').join("") + '</select></div></div>' +
+    '<label for="cp">¿Con prenda o sin prenda?</label><select id="cp"><option value="">Elige una opción</option><option value="con"' + opSel(pago.prenda, "con") + '>Con prenda</option><option value="sin"' + opSel(pago.prenda, "sin") + '>Sin prenda</option></select>' +
+    (pl ? '<div class="plan" style="margin-top:10px"><p class="pc"><b>Total a crédito: ' + money(pl.total) + '</b> (productos ' + money(totalCart()) + ' + ' + (RECARGO * pago.meses) + ' %)</p><p class="pc">' + pl.detalle + '</p></div>' : '<p class="err">El pedido debe sumar entre $10.000 y $5.000.000.</p>');
+}
 function carritoBlock() {
   if (!cart.length) return "";
-  return '<div class="sol" style="margin-bottom:14px"><b>Mi pedido (' + cart.length + ')</b>' + cart.map((x, i) =>
+  return '<div class="sol" style="margin-bottom:14px"><b>Mi pedido (' + cart.length + ') · ' + money(totalCart()) + '</b>' + cart.map((x, i) =>
     '<div style="margin-top:10px"><div><b>' + esc(x.name) + '</b>' + (x.ref ? ' · Ref. ' + esc(x.ref) : '') + ' · ' + money(x.precio) + '</div>' +
     '<div class="row"><div><label for="t' + i + '">¿Qué talla?</label><input id="t' + i + '" data-talla="' + i + '" value="' + esc(x.talla) + '" maxlength="20" placeholder="Ej. 40" autocomplete="off"></div>' +
     '<div style="align-self:end"><button type="button" class="btn ghost sm" data-quita="' + i + '">Quitar</button></div></div></div>').join("") +
-    '<p class="err" id="perr" role="alert"></p><button type="button" class="btn" id="enviaPedido" style="width:100%">Enviar pedido por WhatsApp</button></div>';
+    '<label for="cm">¿Cómo quieres pagar?</label><select id="cm"><option value="contado"' + opSel(pago.modo, "contado") + '>De contado</option><option value="credito"' + opSel(pago.modo, "credito") + '>A crédito, en cuotas</option></select>' +
+    (pago.modo === "credito" ? creditoPedido() : "") +
+    '<p class="err" id="perr" role="alert"></p><button type="button" class="btn" id="enviaPedido" style="width:100%">' + (pago.modo === "credito" ? "Pedir a crédito" : "Enviar pedido por WhatsApp") + '</button></div>';
 }
-function enviaPedido() {
+async function enviaPedido() {
+  const perr = document.getElementById("perr");
   const falta = cart.findIndex((x) => !x.talla.trim());
-  if (falta >= 0) { document.getElementById("perr").textContent = "Escribe la talla de " + cart[falta].name + "."; return; }
+  if (falta >= 0) { perr.textContent = "Escribe la talla de " + cart[falta].name + "."; return; }
   const lineas = cart.map((x, i) => (i + 1) + ". " + x.name + (x.ref ? " - Ref. " + x.ref : "") + " - Talla " + x.talla.trim() + " - " + money(x.precio));
-  window.open("https://wa.me/" + WA_COMPRAS + "?text=" + encodeURIComponent("Hola Diego, quiero este pedido:\n" + lineas.join("\n")), "_blank");
+  if (pago.modo === "contado") { window.open(waUrl("Hola Diego, quiero este pedido de contado:\n" + lineas.join("\n") + "\nTotal: " + money(totalCart())), "_blank"); return; }
+  if (!user || !perfil) { perr.textContent = "Para pedir a crédito entra con Google y completa tu registro. Tu pedido se guarda."; irCat = true; try { sessionStorage.setItem("irCat", "1"); } catch (e) {} login(); return; }
+  if (!pago.prenda) { perr.textContent = "Elige si es con prenda o sin prenda."; return; }
+  const pl = planCart();
+  if (!pl) { perr.textContent = "El pedido debe sumar entre $10.000 y $5.000.000."; return; }
+  if (busy) return;
+  busy = true; const bt = document.getElementById("enviaPedido"); bt.disabled = true; bt.textContent = "Enviando…";
+  const nota = ("COMPRA A CRÉDITO: " + cart.map((x) => x.name + (x.ref ? " ref " + x.ref : "") + " T" + x.talla.trim()).join("; ")).slice(0, 300);
+  try {
+    const nueva = { clienteUid: user.uid, nombre: perfil.nombre, telefono: perfil.telefono, direccion: perfil.direccion, monto: totalCart(), cuotas: pl.cuotas, freq: pago.freq, meses: pago.meses, prenda: pago.prenda, nota, estado: "pendiente", creadoEn: Date.now() };
+    const r = await addDoc(collection(db, "solicitudes"), nueva);
+    sols = [{ id: r.id, ...nueva }].concat(sols);
+    avisoUrl = waUrl("Hola Diego, soy " + perfil.nombre + ". Acabo de pedir a crédito:\n" + lineas.join("\n") + "\nTotal a crédito " + money(pl.total) + " por " + pago.meses + (pago.meses === 1 ? " mes" : " meses") + ", " + (pago.prenda === "con" ? "con prenda" : "sin prenda") + ": " + pl.detalle + ".");
+    cart = []; err = ""; view = "prestamo";
+  } catch (e) { busy = false; bt.disabled = false; bt.textContent = "Pedir a crédito"; perr.textContent = "No se pudo enviar el pedido. Inténtalo de nuevo."; return; }
+  busy = false; render();
 }
 
 const enlaceCat = () => location.origin + location.pathname + "#catalogo";
