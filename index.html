@@ -263,6 +263,8 @@ function render() {
     document.querySelectorAll("[data-talla]").forEach((i) => { i.oninput = () => { cart[+i.dataset.talla].talla = i.value; }; });
     document.querySelectorAll("[data-quita]").forEach((b) => { b.onclick = () => { cart.splice(+b.dataset.quita, 1); render(); }; });
     const ep = document.getElementById("enviaPedido"); if (ep) ep.onclick = enviaPedido;
+    const ci = document.getElementById("ci");
+    if (ci) ci.oninput = (ev) => { ponPuntos(ev); pago.inicial = soloNum(ci.value); const pc = document.getElementById("planCart"); if (pc) pc.innerHTML = planCartHtml(); };
     const ch = (id, fn) => { const el = document.getElementById(id); if (el) el.onchange = () => { fn(el.value); render(); }; };
     ch("cm", (v) => { pago.modo = v; }); ch("cz", (v) => { pago.meses = Number(v); }); ch("cf", (v) => { pago.freq = v; }); ch("cp", (v) => { pago.prenda = v; });
     app.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => { cat.sel = b.dataset.sec; render(); }; });
@@ -270,7 +272,8 @@ function render() {
     const lista = solLoading ? '<p class="center">Cargando…</p>' : solErr ? '<p class="err" role="alert">' + esc(solErr) + '</p>'
       : sols.length ? sols.map((s) =>
         '<div class="sol"><b>' + money(s.monto) + ' en ' + s.cuotas + ' cuotas (' + esc(FREQ[s.freq] || s.freq) + (s.meses === 2 ? ', 2 meses' : '') + (s.prenda ? (s.prenda === 'con' ? ', con prenda' : ', sin prenda') : '') + ')</b>' +
-        (() => { const q = planPrestamo(s.monto, s.freq, s.meses || 1); return q && q.cuotas === s.cuotas ? '<small style="display:block">Total a pagar ' + money(q.total) + ': ' + q.detalle + '</small>' : ''; })() +
+        (s.inicial ? '<small style="display:block">Productos ' + money(s.monto + s.inicial) + ' · saldo inicial ' + money(s.inicial) + ' · financiado ' + money(s.monto) + '</small>' : '') +
+        (() => { const q = planPrestamo(s.monto, s.freq, s.meses || 1, 5000000, MIN_FIN); return q && q.cuotas === s.cuotas ? '<small style="display:block">Total a pagar ' + money(q.total) + ': ' + q.detalle + '</small>' : ''; })() +
         '<span class="est ' + esc(s.estado) + '">' + esc(s.estado.charAt(0).toUpperCase() + s.estado.slice(1)) + '</span> ' +
         '<small>' + new Date(s.creadoEn).toLocaleDateString("es-CO") + '</small>' +
         (s.motivo ? '<small style="display:block">' + esc(s.motivo) + '</small>' : '') +
@@ -398,16 +401,36 @@ async function publicaProd(ev) {
 // ----- pedido (carrito) por WhatsApp -----
 const WA_COMPRAS = WA_NEGOCIO; // los pedidos del catálogo llegan al número predeterminado
 let cart = [];
-const pago = { modo: "contado", meses: 1, freq: "semanal", prenda: "" };
+const pago = { modo: "contado", meses: 1, freq: "semanal", prenda: "", inicial: 0 };
 const opSel = (v, a) => (v === a ? " selected" : "");
+const MIN_FIN = 10000; // lo mínimo que debe quedar por financiar
 const totalCart = () => cart.reduce((s, x) => s + x.precio, 0);
-const planCart = () => planPrestamo(totalCart(), pago.freq, pago.meses, 5000000, 10000);
+const inicialCart = () => Math.max(0, Math.floor(pago.inicial || 0));
+// El saldo inicial se paga al recibir los productos; el 20 % se cobra solo sobre lo que queda por financiar.
+const planCart = () => planPrestamo(totalCart() - inicialCart(), pago.freq, pago.meses, 5000000, MIN_FIN);
+function errCart() {
+  const t = totalCart(), i = inicialCart();
+  if (t < MIN_FIN || t > 5000000) return "El pedido debe sumar entre $10.000 y $5.000.000.";
+  if (t - i < MIN_FIN) return "El saldo inicial es muy alto: debe quedar al menos $10.000 por financiar. Máximo " + money(t - MIN_FIN) + ".";
+  return "";
+}
+function planCartHtml() {
+  const pl = planCart(), t = totalCart(), i = inicialCart();
+  if (!pl) return '<p class="err">' + esc(errCart()) + '</p>';
+  return '<div class="plan" style="margin-top:10px"><dl class="pl"><dt>Productos</dt><dd>' + money(t) + '</dd>' +
+    (i ? '<dt>Saldo inicial</dt><dd>− ' + money(i) + '</dd><dt>Por financiar</dt><dd>' + money(t - i) + '</dd>' : '') +
+    '<dt>Más el ' + (RECARGO * pago.meses) + ' %</dt><dd>' + money(pl.recargo) + '</dd>' +
+    '<dt class="tt">Total a crédito</dt><dd class="tt">' + money(pl.total) + '</dd></dl>' +
+    '<p class="pc"><b>' + pl.detalle + '</b></p>' +
+    (i ? '<p class="hint">Pagas ' + money(i) + ' al recibir los productos y luego las cuotas. En total ' + money(i + pl.total) + '.</p>' : '') + '</div>';
+}
 function creditoPedido() {
-  const pl = planCart();
   return '<div class="row"><div><label for="cz">Plazo</label><select id="cz"><option value="1"' + opSel(pago.meses, 1) + '>1 mes (20 %)</option><option value="2"' + opSel(pago.meses, 2) + '>2 meses (20 % por mes)</option></select></div>' +
     '<div><label for="cf">¿Cómo pagas?</label><select id="cf">' + ["diario", "semanal", "quincenal"].map((k) => '<option value="' + k + '"' + opSel(pago.freq, k) + '>' + FREQ[k] + '</option>').join("") + '</select></div></div>' +
     '<label for="cp">¿Con prenda o sin prenda?</label><select id="cp"><option value="">Elige una opción</option><option value="con"' + opSel(pago.prenda, "con") + '>Con prenda</option><option value="sin"' + opSel(pago.prenda, "sin") + '>Sin prenda</option></select>' +
-    (pl ? '<div class="plan" style="margin-top:10px"><p class="pc"><b>Total a crédito: ' + money(pl.total) + '</b> (productos ' + money(totalCart()) + ' + ' + (RECARGO * pago.meses) + ' %)</p><p class="pc">' + pl.detalle + '</p></div>' : '<p class="err">El pedido debe sumar entre $10.000 y $5.000.000.</p>');
+    '<label for="ci">Saldo inicial (opcional)</label><input id="ci" inputmode="numeric" autocomplete="off" placeholder="Ej. 40.000" value="' + (inicialCart() ? inicialCart().toLocaleString("es-CO") : "") + '">' +
+    '<p class="hint">Lo que das al recibir los productos. Entre más des, más bajas quedan las cuotas.</p>' +
+    '<div id="planCart" aria-live="polite">' + planCartHtml() + '</div>';
 }
 function carritoBlock() {
   if (!cart.length) return "";
@@ -427,17 +450,19 @@ async function enviaPedido() {
   if (pago.modo === "contado") { window.open(waUrl("Hola Diego, quiero este pedido de contado:\n" + lineas.join("\n") + "\nTotal: " + money(totalCart())), "_blank"); return; }
   if (!user || !perfil) { perr.textContent = "Para pedir a crédito entra con Google y completa tu registro. Tu pedido se guarda."; irCat = true; try { sessionStorage.setItem("irCat", "1"); } catch (e) {} login(); return; }
   if (!pago.prenda) { perr.textContent = "Elige si es con prenda o sin prenda."; return; }
-  const pl = planCart();
-  if (!pl) { perr.textContent = "El pedido debe sumar entre $10.000 y $5.000.000."; return; }
+  const pl = planCart(), ini = inicialCart(), tot = totalCart();
+  if (!pl) { perr.textContent = errCart(); return; }
   if (busy) return;
   busy = true; const bt = document.getElementById("enviaPedido"); bt.disabled = true; bt.textContent = "Enviando…";
-  const nota = ("COMPRA A CRÉDITO: " + cart.map((x) => x.name + (x.ref ? " ref " + x.ref : "") + " T" + x.talla.trim()).join("; ")).slice(0, 300);
+  const nota = ("COMPRA A CRÉDITO" + (ini ? " (productos " + money(tot) + ", saldo inicial " + money(ini) + ")" : "") + ": " + cart.map((x) => x.name + (x.ref ? " ref " + x.ref : "") + " T" + x.talla.trim()).join("; ")).slice(0, 300);
   try {
-    const nueva = { clienteUid: user.uid, nombre: perfil.nombre, telefono: perfil.telefono, direccion: perfil.direccion, monto: totalCart(), cuotas: pl.cuotas, freq: pago.freq, meses: pago.meses, prenda: pago.prenda, nota, estado: "pendiente", creadoEn: Date.now() };
+    // monto = lo que se financia (productos menos saldo inicial); así el cobrador lo aprueba como cualquier préstamo.
+    const nueva = { clienteUid: user.uid, nombre: perfil.nombre, telefono: perfil.telefono, direccion: perfil.direccion, monto: tot - ini, cuotas: pl.cuotas, freq: pago.freq, meses: pago.meses, prenda: pago.prenda, nota, estado: "pendiente", creadoEn: Date.now() };
+    if (ini) nueva.inicial = ini;
     const r = await addDoc(collection(db, "solicitudes"), nueva);
     sols = [{ id: r.id, ...nueva }].concat(sols);
-    avisoUrl = waUrl("Hola Diego, soy " + perfil.nombre + ". Acabo de pedir a crédito:\n" + lineas.join("\n") + "\nTotal a crédito " + money(pl.total) + " por " + pago.meses + (pago.meses === 1 ? " mes" : " meses") + ", " + (pago.prenda === "con" ? "con prenda" : "sin prenda") + ": " + pl.detalle + ".");
-    cart = []; err = ""; view = "prestamo";
+    avisoUrl = waUrl("Hola Diego, soy " + perfil.nombre + ". Acabo de pedir a crédito:\n" + lineas.join("\n") + "\nProductos " + money(tot) + (ini ? ", saldo inicial " + money(ini) + ", por financiar " + money(tot - ini) : "") + ".\nTotal a crédito " + money(pl.total) + " por " + pago.meses + (pago.meses === 1 ? " mes" : " meses") + ", " + (pago.prenda === "con" ? "con prenda" : "sin prenda") + ": " + pl.detalle + ".");
+    cart = []; err = ""; view = "prestamo"; pago.inicial = 0;
   } catch (e) { busy = false; bt.disabled = false; bt.textContent = "Pedir a crédito"; perr.textContent = "No se pudo enviar el pedido. Inténtalo de nuevo."; return; }
   busy = false; render();
 }
