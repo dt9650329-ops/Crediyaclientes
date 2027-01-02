@@ -96,7 +96,7 @@ const app = document.getElementById("app");
 let user = null, perfil = null, view = "loading", err = "", busy = false;
 let cat = { secs: [], prods: [], sel: "", loading: false, err: "" }, sols = [], solLoading = false, solErr = "";
 const money = (n) => "$" + Number(n || 0).toLocaleString("es-CO");
-const WA_NEGOCIO = "573126687091", WA_NEGOCIO_TXT = "312 668 7091";
+const WA_NEGOCIO = "573150522339", WA_NEGOCIO_TXT = "315 052 2339";
 const waUrl = (txt) => "https://wa.me/" + WA_NEGOCIO + "?text=" + encodeURIComponent(txt);
 let avisoUrl = "";
 const FREQ = { diario: "Diario", semanal: "Semanal", quincenal: "Quincenal" };
@@ -244,10 +244,25 @@ function render() {
       '<div class="chips">' + secs.map((s) => '<button type="button" class="chip" data-sec="' + esc(s.id) + '" aria-pressed="' + (s.id === cat.sel) + '">' + esc(s.name) + '</button>').join("") + '</div>' +
       (list.length ? '<div class="prods">' + list.map((p) =>
         '<div class="prod">' + (p.foto ? '<img class="ph" src="' + esc(p.foto) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<div class="nofoto">Sin foto</div>') +
-        '<b>' + esc(p.name) + '</b><span>' + money(p.precio) + '</span></div>').join("") + '</div>'
+        '<b>' + esc(p.name) + '</b><span>' + money(p.precio) + '</span>' + (p.referencia ? '<span>Ref. ' + esc(p.referencia) + '</span>' : '') + (p.precioDocena ? '<span>Docena: ' + money(p.precioDocena) + '</span>' : '') + (p.tallas ? '<span>Tallas: ' + esc(p.tallas) + '</span>' : '') + '<button type="button" class="btn ghost sm" data-add="' + esc(p.id) + '" style="margin-top:6px">Lo quiero</button></div>').join("") + '</div>'
         : '<p class="lead">Esta sección está vacía.</p>');
-    app.innerHTML = '<div class="card"><div class="top"><h2>Catálogo</h2><div style="display:flex;gap:8px"><a class="btn ghost sm" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Mira nuestro catálogo: ' + enlaceCat()) + '">Compartir</a><button class="btn ghost sm" id="back">' + (user ? 'Volver' : 'Entrar') + '</button></div></div>' + body + (user ? '' : '<p class="lead" style="margin-top:16px">¿Quieres pedir un préstamo? Toca Entrar y regístrate con Google.</p>') + '</div>';
+    app.innerHTML = '<div class="card"><div class="top"><h2>Catálogo</h2><div style="display:flex;gap:8px"><a class="btn ghost sm" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Mira nuestro catálogo: ' + enlaceCat()) + '">Compartir</a><button class="btn ghost sm" id="back">' + (user ? 'Volver' : 'Entrar') + '</button></div></div>' + carritoBlock() + body + addBlock(secs) + (user ? '' : '<p class="lead" style="margin-top:16px">¿Quieres pedir un préstamo? Toca Entrar y regístrate con Google.</p>') + '</div>';
     document.getElementById("back").onclick = () => { if (user) { view = "perfil"; render(); } else login(); };
+    const sa = document.getElementById("showAdd"); if (sa) sa.onclick = () => { cat.add = true; render(); };
+    const pf = document.getElementById("pf2");
+    if (pf) {
+      pf.onsubmit = publicaProd;
+      document.getElementById("ap").oninput = ponPuntos; document.getElementById("am").oninput = ponPuntos;
+      document.getElementById("acancel").onclick = () => { cat.add = false; render(); };
+    }
+    document.querySelectorAll("[data-add]").forEach((b) => { b.onclick = () => {
+      const p = cat.prods.find((x) => x.id === b.dataset.add); if (!p) return;
+      cart.push({ id: p.id, name: p.name, ref: p.referencia || "", precio: p.precio, talla: "" }); render();
+      const t = document.getElementById("t" + (cart.length - 1)); if (t) { t.scrollIntoView({ block: "center" }); t.focus(); }
+    }; });
+    document.querySelectorAll("[data-talla]").forEach((i) => { i.oninput = () => { cart[+i.dataset.talla].talla = i.value; }; });
+    document.querySelectorAll("[data-quita]").forEach((b) => { b.onclick = () => { cart.splice(+b.dataset.quita, 1); render(); }; });
+    const ep = document.getElementById("enviaPedido"); if (ep) ep.onclick = enviaPedido;
     app.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => { cat.sel = b.dataset.sec; render(); }; });
   } else if (view === "prestamo") {
     const lista = solLoading ? '<p class="center">Cargando…</p>' : solErr ? '<p class="err" role="alert">' + esc(solErr) + '</p>'
@@ -331,6 +346,71 @@ async function salir() {
 // Enlace directo: .../#catalogo. Tras entrar o registrarse, el cliente cae en el catálogo.
 let irCat = /^#catalogo/.test(location.hash) || (() => { try { return sessionStorage.getItem("irCat") === "1"; } catch (e) { return false; } })();
 try { if (irCat) sessionStorage.setItem("irCat", "1"); } catch (e) {}
+// ----- agregar productos al catálogo (abierto a cualquier visitante) -----
+function cargaImg(file) { return new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = () => { URL.revokeObjectURL(u); rej(new Error("img")); }; i.src = u; }); }
+async function encoge(file, lado = 600, q = 0.7) {
+  const img = await cargaImg(file), k = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+  let out = cv.toDataURL("image/jpeg", q);
+  while (out.length > 250000 && q > 0.3) { q -= 0.1; out = cv.toDataURL("image/jpeg", q); }
+  return out;
+}
+const soloNum = (v) => Number(String(v).replace(/\D/g, "")) || 0;
+function ponPuntos(ev) { const d = ev.target.value.replace(/\D/g, ""); ev.target.value = d ? Number(d).toLocaleString("es-CO") : ""; }
+function addBlock(secs) {
+  if (cat.loading || cat.err || !secs.length) return "";
+  if (!cat.add) return '<button type="button" class="btn ghost" id="showAdd" style="margin-top:14px">Agregar un producto</button>';
+  const sec = secs.find((s) => s.id === cat.sel);
+  return '<form id="pf2" style="margin-top:16px;border-top:1px solid var(--line)"><h3>Nuevo producto</h3><p class="hint">Se agregará en la sección <b>' + esc(sec ? sec.name : "") + '</b>.</p>' +
+    '<label for="an">Nombre</label><input id="an" required maxlength="60">' +
+    '<div class="row"><div><label for="ap">Precio</label><input id="ap" inputmode="numeric" placeholder="100.000" autocomplete="off" required></div><div><label for="am">Precio por curvas y docenas (opcional)</label><input id="am" inputmode="numeric" autocomplete="off"></div></div>' +
+    '<div class="row"><div><label for="ar">Referencia (opcional)</label><input id="ar" maxlength="40"></div><div><label for="at">Tallas (opcional)</label><input id="at" maxlength="60"></div></div>' +
+    '<label for="af">Foto</label><input id="af" type="file" accept="image/*" required>' +
+    '<p class="err" id="aerr" role="alert"></p><div class="row"><button class="btn" id="asave">Publicar</button><button type="button" class="btn ghost" id="acancel">Cancelar</button></div></form>';
+}
+async function publicaProd(ev) {
+  ev.preventDefault(); if (busy) return;
+  const g = (id) => document.getElementById(id), e = g("aerr");
+  const nombre = g("an").value.trim().replace(/\s+/g, " "), precio = soloNum(g("ap").value), docena = soloNum(g("am").value), file = g("af").files[0];
+  if (nombre.length < 2) { e.textContent = "Escribe el nombre del producto."; return; }
+  if (precio < 1000) { e.textContent = "Escribe el precio, por ejemplo 100.000."; return; }
+  if (!file) { e.textContent = "Elige una foto del producto."; return; }
+  if (!cat.sel) { e.textContent = "Primero elige una sección."; return; }
+  busy = true; e.textContent = ""; g("asave").disabled = true; g("asave").textContent = "Publicando…";
+  try {
+    const data = { seccionId: cat.sel, name: nombre, precio, createdAt: Date.now(), creadoPor: "publico", creadoPorName: "Visitante", foto: await encoge(file) };
+    if (docena) data.precioDocena = docena;
+    const ref = g("ar").value.trim().slice(0, 40), tal = g("at").value.trim().slice(0, 60);
+    if (ref) data.referencia = ref;
+    if (tal) data.tallas = tal;
+    const r = await addDoc(collection(db, "productos"), data);
+    cat.prods.push({ id: r.id, ...data }); cat.add = false;
+  } catch (x) {
+    busy = false; e.textContent = "No se pudo publicar. Revisa tu conexión e inténtalo de nuevo."; g("asave").disabled = false; g("asave").textContent = "Publicar"; return;
+  }
+  busy = false; render();
+}
+
+// ----- pedido (carrito) por WhatsApp -----
+const WA_COMPRAS = WA_NEGOCIO; // los pedidos del catálogo llegan al número predeterminado
+let cart = [];
+function carritoBlock() {
+  if (!cart.length) return "";
+  return '<div class="sol" style="margin-bottom:14px"><b>Mi pedido (' + cart.length + ')</b>' + cart.map((x, i) =>
+    '<div style="margin-top:10px"><div><b>' + esc(x.name) + '</b>' + (x.ref ? ' · Ref. ' + esc(x.ref) : '') + ' · ' + money(x.precio) + '</div>' +
+    '<div class="row"><div><label for="t' + i + '">¿Qué talla?</label><input id="t' + i + '" data-talla="' + i + '" value="' + esc(x.talla) + '" maxlength="20" placeholder="Ej. 40" autocomplete="off"></div>' +
+    '<div style="align-self:end"><button type="button" class="btn ghost sm" data-quita="' + i + '">Quitar</button></div></div></div>').join("") +
+    '<p class="err" id="perr" role="alert"></p><button type="button" class="btn" id="enviaPedido" style="width:100%">Enviar pedido por WhatsApp</button></div>';
+}
+function enviaPedido() {
+  const falta = cart.findIndex((x) => !x.talla.trim());
+  if (falta >= 0) { document.getElementById("perr").textContent = "Escribe la talla de " + cart[falta].name + "."; return; }
+  const lineas = cart.map((x, i) => (i + 1) + ". " + x.name + (x.ref ? " - Ref. " + x.ref : "") + " - Talla " + x.talla.trim() + " - " + money(x.precio));
+  window.open("https://wa.me/" + WA_COMPRAS + "?text=" + encodeURIComponent("Hola Diego, quiero este pedido:\n" + lineas.join("\n")), "_blank");
+}
+
 const enlaceCat = () => location.origin + location.pathname + "#catalogo";
 function gastaCat() { irCat = false; try { sessionStorage.removeItem("irCat"); } catch (e) {} }
 
