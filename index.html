@@ -2,12 +2,12 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="theme-color" content="#0F1A1F">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Crea tu cuenta</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Source+Sans+3:wght@400;600&display=swap">
 <style>
-:root{--bg:#EEF3F1;--surface:#fff;--ink:#14232B;--muted:#5A6C74;--line:#D3DEDA;--brand:#0F6B6B;--brand-ink:#fff;--mark:#E8A317;--danger:#B3362E;--ok:#1E7A4C;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root{--bg:#0F1A1F;--surface:#17262D;--ink:#E6EEEC;--muted:#9BB0B3;--line:#2A3C44;--brand:#4FC3B8;--brand-ink:#08201E;--mark:#F0B73A;--danger:#F07F75;--ok:#6FD39B}}
+:root{--bg:#0F1A1F;--surface:#17262D;--ink:#E6EEEC;--muted:#9BB0B3;--line:#2A3C44;--brand:#4FC3B8;--brand-ink:#08201E;--mark:#F0B73A;--danger:#F07F75;--ok:#6FD39B;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}
 html,body{min-height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Source Sans 3",system-ui,sans-serif}
@@ -15,7 +15,7 @@ h1,h2{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:0;line-heigh
 button,input,textarea,select{font:inherit;color:inherit}
 select option{background:var(--surface);color:var(--ink)}
 ::placeholder{color:var(--muted);opacity:1}
-:root{color-scheme:light dark}
+:root{color-scheme:dark}
 :focus-visible{outline:3px solid var(--mark);outline-offset:2px}
 .wrap{max-width:440px;margin:0 auto;padding:20px 16px 40px;min-height:100vh;display:flex;flex-direction:column;justify-content:center}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px}
@@ -72,6 +72,10 @@ h3{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:22px 0 0;font-s
 <body>
 <main class="wrap" id="app"><div class="center">Cargando…</div></main>
 
+<script>
+// Para ver errores en el celular: abre esta página con ?debug al final del enlace (ej. .../Crediyaclientes/?debug). Los clientes no lo ven.
+if (/[?&]debug\b/.test(location.search)) { var z = document.createElement("script"); z.src = "https://cdn.jsdelivr.net/npm/eruda@3.4.1"; z.onload = function () { eruda.init(); }; document.head.appendChild(z); }
+</script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut }
@@ -282,8 +286,8 @@ function render() {
     app.innerHTML =
       '<div class="card"><div class="top"><h2>Pedir un préstamo</h2><button class="btn ghost sm" id="back">Volver</button></div>' +
       '<p class="lead">Cuéntanos cuánto necesitas. A todo préstamo se le suma el ' + RECARGO + ' % por cada mes: puedes pagarlo en 1 o 2 meses, diario, semanal o quincenal. Puedes pedir desde $100.000 hasta $500.000, el valor exacto que necesites. Un cobrador revisará tu solicitud y te contactará al ' + esc(bonitoTel(perfil.telefono)) + '.</p>' +
-      (avisoUrl ? '<div class="sol"><b>Solicitud enviada</b><small>Para que te respondan más rápido, avísanos por WhatsApp al ' + WA_NEGOCIO_TXT + '.</small>' +
-        '<a class="btn" style="display:block;text-align:center;text-decoration:none" href="' + avisoUrl + '" target="_blank" rel="noopener">Avisar por WhatsApp</a></div>' : '') +
+      (avisoUrl ? '<div class="sol"><b>Solicitud guardada. Falta un paso</b><small>Envía el mensaje por WhatsApp al ' + WA_NEGOCIO_TXT + ' para que revisemos tu solicitud. Por ahí te confirmamos si fue aprobada.</small>' +
+        '<a class="btn" style="display:block;text-align:center;text-decoration:none" href="' + avisoUrl + '" target="_blank" rel="noopener">Enviar por WhatsApp</a></div>' : '') +
       '<form id="pf" novalidate>' +
       '<label for="pm">Monto que necesitas</label><select id="pm" required><option value="">Elige el monto</option>' + MONTOS.map((m) => '<option value="' + m + '">' + money(m) + '</option>').join("") + '<option value="otro">Otro monto…</option></select>' +
       '<div id="pmoWrap" hidden><label for="pmo">Escribe el monto exacto</label><input id="pmo" type="text" inputmode="numeric" placeholder="Ej. 275.000"></div>' +
@@ -459,14 +463,29 @@ async function enviaPedido() {
     // monto = lo que se financia (productos menos saldo inicial); así el cobrador lo aprueba como cualquier préstamo.
     const nueva = { clienteUid: user.uid, nombre: perfil.nombre, telefono: perfil.telefono, direccion: perfil.direccion, monto: tot - ini, cuotas: pl.cuotas, freq: pago.freq, meses: pago.meses, prenda: pago.prenda, nota, estado: "pendiente", creadoEn: Date.now() };
     if (ini) nueva.inicial = ini;
-    const r = await addDoc(collection(db, "solicitudes"), nueva);
+    const r = await guardaSolicitud(nueva);
     sols = [{ id: r.id, ...nueva }].concat(sols);
-    avisoUrl = waUrl("Hola Diego, soy " + perfil.nombre + ". Acabo de pedir a crédito:\n" + lineas.join("\n") + "\nProductos " + money(tot) + (ini ? ", saldo inicial " + money(ini) + ", por financiar " + money(tot - ini) : "") + ".\nTotal a crédito " + money(pl.total) + " por " + pago.meses + (pago.meses === 1 ? " mes" : " meses") + ", " + (pago.prenda === "con" ? "con prenda" : "sin prenda") + ": " + pl.detalle + ".");
+    avisoUrl = waUrl("Hola, soy " + perfil.nombre + " y quiero un crédito de " + (cart.length === 1 ? "este producto" : "estos productos") + ":\n" + lineas.join("\n") + "\n" +
+      (ini ? "Voy a dar " + money(ini) + " de saldo inicial. " : "No voy a dar saldo inicial. ") + "Productos " + money(tot) + (ini ? ", quedan por financiar " + money(tot - ini) : "") +
+      ".\nQuiero pagar " + pl.detalle + " (" + pago.meses + (pago.meses === 1 ? " mes" : " meses") + ", " + (pago.prenda === "con" ? "con prenda" : "sin prenda") + "), total a crédito " + money(pl.total) + ".\nMi celular: " + perfil.telefono + ". ¿Me confirmas color, talla y precio?");
     cart = []; err = ""; view = "prestamo"; pago.inicial = 0;
-  } catch (e) { busy = false; bt.disabled = false; bt.textContent = "Pedir a crédito"; perr.textContent = "No se pudo enviar el pedido. Inténtalo de nuevo."; return; }
+  } catch (e) { busy = false; bt.disabled = false; bt.textContent = "Pedir a crédito"; console.error(e); perr.textContent = "No se pudo enviar el pedido" + codigoErr(e) + ". Inténtalo de nuevo."; return; }
   busy = false; render();
+  abreWhatsApp();
 }
 
+async function guardaSolicitud(nueva) {
+  try { return await addDoc(collection(db, "solicitudes"), nueva); }
+  catch (e) {
+    console.error("No se pudo guardar la solicitud:", e.code, e.message, nueva);
+    if (nueva.inicial && e.code === "permission-denied") { // las reglas no conocen el campo nuevo: se guarda igual, el saldo inicial queda en la nota
+      const { inicial, ...sin } = nueva;
+      return await addDoc(collection(db, "solicitudes"), sin);
+    }
+    throw e;
+  }
+}
+const codigoErr = (e) => (e && e.code ? " (" + String(e.code).replace(/^[a-z-]+\//, "") + ")" : "");
 const enlaceCat = () => location.origin + location.pathname + "#catalogo";
 function gastaCat() { irCat = false; try { sessionStorage.removeItem("irCat"); } catch (e) {} }
 
@@ -508,6 +527,12 @@ async function cargaSolicitudes() {
   if (view === "prestamo") render();
 }
 
+// Tras guardar la solicitud se abre WhatsApp solo, con el mensaje listo: el cliente solo toca "Enviar".
+// (Una página web no puede mandar el mensaje por su cuenta; si el navegador lo bloquea, queda el botón.)
+function abreWhatsApp() {
+  const u = avisoUrl; if (!u) return;
+  setTimeout(() => { if (avisoUrl === u) location.href = u; }, 800);
+}
 function abrePrestamo() { err = ""; avisoUrl = ""; view = "prestamo"; cargaSolicitudes(); }
 
 async function enviaSolicitud(ev) {
@@ -534,14 +559,15 @@ async function enviaSolicitud(ev) {
       clienteUid: user.uid, nombre: perfil.nombre, telefono: perfil.telefono, direccion: perfil.direccion,
       monto, cuotas, freq, meses, prenda, nota, estado: "pendiente", creadoEn: Date.now()
     };
-    const r = await addDoc(collection(db, "solicitudes"), nueva);
+    const r = await guardaSolicitud(nueva);
     sols = [{ id: r.id, ...nueva }].concat(sols);
     avisoUrl = waUrl("Hola, soy " + perfil.nombre + ". Acabo de enviar una solicitud de préstamo de " + money(monto) + ". Por " + meses + (meses === 1 ? " mes" : " meses") + " y " + (prenda === "con" ? "con prenda" : "sin prenda") + ", pago en total " + money(pl.total) + ": " + pl.detalle + "." + (q ? " Pienso pagar todo el " + fechaCorta(fecha) + ", serían " + money(q.total) + "." : ""));
   } catch (e) {
-    err = "No se pudo enviar la solicitud. Inténtalo de nuevo.";
+    console.error(e); err = "No se pudo enviar la solicitud" + codigoErr(e) + ". Inténtalo de nuevo.";
   }
   busy = false;
   render();
+  if (!err) abreWhatsApp();
 }
 
 async function cancelaSolicitud(id) {
